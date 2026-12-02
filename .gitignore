@@ -1,0 +1,36 @@
+
+*.py[cod]
+.streamlit/secrets.toml
+
+# Python environment
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Jupyter temporary files and backups
+.ipynb_checkpoints/
+*_backup_*.ipynb
+
+# IDE configuration
+.idea/
+.vscode/
+
+# macOS files
+.DS_Store
+
+# AI design tools
+.21st/
+
+# Browser testing logs
+.playwright-mcp/
+
+# Temporary development scripts
+.organise_notebook_markdown.py
+
+# Sensitive configuration
+.env
+.streamlit/secrets.toml
