@@ -64,6 +64,60 @@ def table_alternative(title, frame):
         st.table(readable.reset_index(drop=True))
 
 
+def draw_pie_chart(data, column, title):
+    counts = (
+        data[column]
+        .astype("string")
+        .fillna("Unknown")
+        .value_counts()
+        .rename_axis("Category")
+        .reset_index(name="Patients")
+    )
+
+    counts["Percentage"] = (
+        counts["Patients"] / counts["Patients"].sum() * 100
+    )
+
+    chart = alt.Chart(counts).mark_arc(
+        innerRadius=55,
+        outerRadius=100,
+        stroke="white",
+        strokeWidth=2,
+    ).encode(
+        theta=alt.Theta("Patients:Q"),
+        color=alt.Color(
+            "Category:N",
+            scale=alt.Scale(
+                range=[
+                    "#08766b",
+                    "#2563eb",
+                    "#f59e0b",
+                    "#8b5cf6",
+                    "#94a3b8",
+                ]
+            ),
+            legend=alt.Legend(
+                title=None,
+                orient="bottom",
+            ),
+        ),
+        tooltip=[
+            alt.Tooltip("Category:N"),
+            alt.Tooltip("Patients:Q", format=",d"),
+            alt.Tooltip("Percentage:Q", format=".1f"),
+        ],
+    )
+
+    st.markdown(f"### {title}")
+
+    show_chart(chart, 280)
+
+    table_alternative(
+        title,
+        counts.round(2),
+    )
+
+
 data = read_data()
 render_shell(
     active="Explore data",
@@ -109,7 +163,18 @@ bmi_bars = bmi_chart.mark_bar(size=24, color=TEAL).encode(
 bmi_labels = bmi_chart.mark_text(align="left", dx=7, color=INK, fontSize=12).encode(
     x=alt.X("Rate:Q", scale=alt.Scale(domain=[0, 100])), text="Display:N"
 )
-show_chart(bmi_bars + bmi_labels, 265)
+left, right = st.columns(2)
+
+with left:
+    draw_pie_chart(
+        filtered,
+        "BMI_Category",
+        "BMI category distribution",
+    )
+
+with right:
+    st.markdown("### Hypertension prevalence by BMI")
+    show_chart(bmi_bars + bmi_labels, 265)
 table_alternative("BMI prevalence", bmi_plot[[bmi_col, "Patients", "Hypertension cases", "Rate"]].rename(
     columns={"Rate": "Displayed prevalence (%)"}
 ))
@@ -136,7 +201,20 @@ activity_labels = alt.Chart(activity).mark_text(dy=-10, color=INK, fontSize=12).
     x=alt.X("Physical_Activity:N", sort=activity_order),
     y="Patients:Q", text=alt.Text("Patients:Q", format=",d")
 )
-show_chart(activity_chart + activity_labels, 280)
+
+activity_left, activity_right = st.columns(2)
+
+with activity_left:
+    draw_pie_chart(
+        filtered,
+        "Physical_Activity",
+        "Physical activity distribution",
+    )
+
+with activity_right:
+    st.markdown("### Patients by activity level")
+    show_chart(activity_chart + activity_labels, 280)
+
 table_alternative("activity distribution", activity[[activity_col, "Patients", "Hypertension cases"]])
 top_activity = activity.sort_values("Patients", ascending=False).iloc[0]
 finding(f"{top_activity[activity_col]} is the largest recorded activity group ({int(top_activity['Patients']):,} patients).",
