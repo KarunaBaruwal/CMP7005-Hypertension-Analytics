@@ -17,7 +17,7 @@ from preprocessing import (
 )
 
 
-st.set_page_config(page_title="Hypertension patterns", page_icon="🩺", layout="wide")
+st.set_page_config(page_title="Hypertension patterns", layout="wide")
 st.html(Path(__file__).with_name("dashboard.css"))
 
 INK = "#18263b"
