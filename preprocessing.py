@@ -20,6 +20,12 @@ FACTOR_OPTIONS = {
     "Waist risk category": ("Waist_Risk_Category", ["Low", "High", "Very high"]),
     "Physical activity": ("Physical_Activity", ["Sedentary", "Light", "Moderate", "Active"]),
     "Family history": ("Family_History_HTN", ["No", "Yes"]),
+    "Smoking status": ("Smoking_Status", ["Never", "Former", "Current"]),
+    "Salt intake": ("Salt_Intake", ["Low", "Normal", "High", "Very High"]),
+    "Alcohol consumption": ("Alcohol_Consumption", ["Occasional", "Moderate", "Heavy"]),
+    "Fasting glucose band": ("Fasting_Glucose_Band", ["Below 100", "100 to <126", "126 or above"]),
+    "Cholesterol band": ("Cholesterol_Band", ["Desirable", "Borderline high (200 to <240)", "High"]),
+    "Recorded gender": ("Gender", ["Female", "Male"]),
 }
 
 COMPARISON_OPTIONS = {
@@ -31,6 +37,16 @@ COMPARISON_OPTIONS = {
                           "Physical_Activity", FACTOR_OPTIONS["Physical activity"][1]),
     "Short sleep with stress": ("Short_Sleep_Flag", FACTOR_OPTIONS["Short sleep (<7 hours)"][1],
                                 "Stress_Level", FACTOR_OPTIONS["Stress level"][1]),
+    "Stress within gender groups": ("Gender", FACTOR_OPTIONS["Recorded gender"][1],
+                                    "Stress_Level", FACTOR_OPTIONS["Stress level"][1]),
+    "Smoking within activity groups": ("Physical_Activity", FACTOR_OPTIONS["Physical activity"][1],
+                                       "Smoking_Status", FACTOR_OPTIONS["Smoking status"][1]),
+    "Family history within BMI groups": ("BMI_Category", FACTOR_OPTIONS["BMI category"][1],
+                                         "Family_History_HTN", FACTOR_OPTIONS["Family history"][1]),
+    "Glucose within age groups": ("Age_Group", FACTOR_OPTIONS["Age group"][1],
+                                  "Fasting_Glucose_Band", FACTOR_OPTIONS["Fasting glucose band"][1]),
+    "Salt intake within stress groups": ("Stress_Level", FACTOR_OPTIONS["Stress level"][1],
+                                         "Salt_Intake", FACTOR_OPTIONS["Salt intake"][1]),
 }
 
 
@@ -97,20 +113,35 @@ def load_data(path=DATA_PATH):
     return raw, prepare_data(raw)
 
 
-def filter_population(data, age_range, genders):
-    """Select patient rows using the two visible app filters."""
+def filter_population(
+    data, age_range, genders, *, bmi_range=None, activities=None,
+    stress_levels=None, smoking_statuses=None, family_history=None,
+):
+    """Select patient rows from the visible cohort filters."""
     minimum_age, maximum_age = age_range
-    return data.loc[
+    selected = data.loc[
         data["Age"].between(minimum_age, maximum_age)
         & data["Gender"].isin(genders)
     ].copy()
+    if bmi_range is not None:
+        selected = selected.loc[selected["BMI"].between(*bmi_range)]
+    if activities is not None:
+        selected = selected.loc[selected["Physical_Activity"].isin(activities)]
+    if stress_levels is not None:
+        selected = selected.loc[selected["Stress_Level"].isin(stress_levels)]
+    if smoking_statuses is not None:
+        selected = selected.loc[selected["Smoking_Status"].isin(smoking_statuses)]
+    if family_history is not None:
+        selected = selected.loc[selected["Family_History_HTN"] == family_history]
+    return selected.copy()
 
 
 def comparison_data(data, columns):
-    """Use available cases for selected columns and exclude unrecorded stress."""
+    """Use available cases and exclude unrecorded categories from comparisons."""
     available = data.dropna(subset=[*columns, "Hypertension"]).copy()
-    if "Stress_Level" in columns:
-        available = available.loc[available["Stress_Level"] != "Unknown"].copy()
+    for column in ("Stress_Level", "Salt_Intake", "Alcohol_Consumption"):
+        if column in columns:
+            available = available.loc[available[column] != "Unknown"].copy()
     return available
 
 
