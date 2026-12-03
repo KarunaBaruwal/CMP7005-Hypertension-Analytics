@@ -7,25 +7,21 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+from chart_theme import BLUE, INK, SMALL, TEAL, show_chart
+from population_filters import render_population_filters
+from ui import render_kpis, render_shell
 from preprocessing import (
     COMPARISON_OPTIONS,
     FACTOR_OPTIONS,
-    filter_population,
     load_data,
     missing_report,
     prevalence_table,
 )
 
 
-st.set_page_config(page_title="Hypertension patterns", layout="wide")
+st.set_page_config(page_title="Hypertension patterns", page_icon="🩺", layout="wide")
 st.html(Path(__file__).with_name("dashboard.css"))
 
-INK = "#18263b"
-MUTED = "#495a72"
-BLUE = "#2457c5"
-TEAL = "#08766b"
-GRID = "#e7edf5"
-SMALL = "#aab8cc"
 SCALE = alt.Scale(domain=[0, 100], nice=False)
 PERCENT_AXIS = alt.Axis(values=[0, 25, 50, 75, 100], labelExpr="datum.value + '%'")
 GROUP_LABELS = {
@@ -37,22 +33,6 @@ GROUP_LABELS = {
 def read_project_data():
     """Load and prepare the CSV once, then reuse it across filter changes."""
     return load_data()
-
-
-def show_chart(chart, height):
-    chart = (
-        chart.properties(height=height)
-        .configure(background="transparent", font="sans-serif")
-        .configure_view(stroke=None)
-        .configure_axis(
-            domain=False, ticks=False, gridColor=GRID,
-            labelColor=MUTED, labelFontSize=12, labelPadding=7,
-            titleColor=MUTED, titleFontSize=12, titlePadding=10,
-            titleFontWeight="normal",
-        )
-        .configure_legend(labelColor=MUTED, titleColor=MUTED, labelFontSize=11)
-    )
-    st.altair_chart(chart, width="stretch", theme=None)
 
 
 def draw_distribution(data, column, label, color):
@@ -72,6 +52,7 @@ def draw_distribution(data, column, label, color):
         ],
     )
     show_chart(chart, 229)
+    return bins
 
 
 def draw_prevalence(summary, column, order, label):
@@ -88,7 +69,7 @@ def draw_prevalence(summary, column, order, label):
         for rate, count, small in zip(data["Rate"], data["Patients"], data["Small"])
     ]
     base = alt.Chart(data).encode(
-        y=alt.Y("Group:N", sort=order, title=None, axis=alt.Axis(labelLimit=94)),
+        y=alt.Y("Group:N", sort=order, title=None, axis=alt.Axis(labelLimit=190)),
         tooltip=[
             alt.Tooltip("Group:N", title=label),
             alt.Tooltip("Rate:Q", title="Prevalence (%)", format=".1f"),
@@ -190,8 +171,11 @@ def show_coverage(filtered, analysed, columns):
     )
     details = []
     for column in columns:
-        if column == "Stress_Level":
-            details.append(f"Unrecorded stress: {(filtered[column] == 'Unknown').sum():,}")
+        if column in ("Stress_Level", "Salt_Intake", "Alcohol_Consumption"):
+            details.append(
+                f"Unrecorded {GROUP_LABELS[column].lower()}: "
+                f"{(filtered[column] == 'Unknown').sum():,}"
+            )
         else:
             details.append(f"Missing {column.replace('_', ' ').lower()}: "
                            f"{filtered[column].isna().sum():,}")
@@ -200,18 +184,12 @@ def show_coverage(filtered, analysed, columns):
 
 raw, prepared = read_project_data()
 
-st.html("""
-<header class="clinical-header">
-    <div class="clinical-brand">
-        <span class="clinical-mark" aria-hidden="true">HA</span>
-        <h1>Hypertension Analytics</h1>
-    </div>
-    <p>Educational analysis for clinical staff.<br class="clinical-header-break">
-       It does not diagnose or predict hypertension for individuals.</p>
-</header>
-""")
-
-st.markdown("[View study diagrams →](/Diagrams)")
+render_shell(
+    active="Overview",
+    eyebrow="STUDY OVERVIEW",
+    title="Hypertension at a glance",
+    description="A descriptive view of 5,000 supplied patient records. Explore recorded prevalence, cohort composition and data quality before comparing groups.",
+)
 
 overview_tab, interactive_tab = st.tabs(["Data Overview", "Interactive Visualisation"])
 
@@ -221,21 +199,17 @@ with overview_tab:
     prevalence = cases / total
 
     st.markdown("## Patient population")
-    with st.container(key="overview-grid"):
-        prevalence_card, patient_card, age_card, bmi_card = st.columns([1.25, 1, 1, 1])
-        with prevalence_card:
-            st.metric("Hypertension prevalence", f"{prevalence:.1%}",
-                      help=f"{cases:,} of {total:,} patients in this dataset")
-            st.progress(prevalence, text=f"{cases:,} cases")
-        with patient_card:
-            st.metric("Patients", f"{total:,}")
-            st.caption("Full study dataset")
-        with age_card:
-            st.metric("Mean age", f"{prepared['Age'].mean():.1f}")
-            st.caption("Years")
-        with bmi_card:
-            st.metric("Mean BMI", f"{prepared['BMI'].mean():.1f}")
-            st.caption("kg/m²")
+    render_kpis([
+        {"label": "Recorded prevalence", "value": f"{prevalence:.1%}",
+         "note": f"{cases:,} cases among {total:,} patients",
+         "help": "Recorded hypertension labels divided by all patients in this dataset."},
+        {"label": "Patient records", "value": f"{total:,}",
+         "note": "Supplied study cohort"},
+        {"label": "Mean age", "value": f"{prepared['Age'].mean():.1f}",
+         "note": "Years"},
+        {"label": "Mean BMI", "value": f"{prepared['BMI'].mean():.1f}",
+         "note": "kg/m²"},
+    ])
     st.caption("Prevalence describes this dataset, not a population-wide estimate.")
 
     with st.container(key="overview-panels"):
@@ -243,11 +217,15 @@ with overview_tab:
         with age_panel:
             with st.container(key="panel-age"):
                 st.markdown("### Age distribution")
-                draw_distribution(prepared, "Age", "Age (years)", BLUE)
+                age_bins = draw_distribution(prepared, "Age", "Age (years)", BLUE)
+                with st.expander("Data table · age distribution"):
+                    st.table(age_bins.rename(columns={"Start": "From age", "End": "To age"}))
         with bmi_panel:
             with st.container(key="panel-bmi"):
                 st.markdown("### BMI distribution")
-                draw_distribution(prepared, "BMI", "BMI (kg/m²)", TEAL)
+                bmi_bins = draw_distribution(prepared, "BMI", "BMI (kg/m²)", TEAL)
+                with st.expander("Data table · BMI distribution"):
+                    st.table(bmi_bins.rename(columns={"Start": "From BMI", "End": "To BMI"}))
         with composition:
             with st.container(key="panel-demographics"):
                 st.markdown("### Cohort composition")
@@ -270,25 +248,22 @@ with overview_tab:
         )
 
 with interactive_tab:
-    st.markdown("## Explore hypertension prevalence")
-    with st.container(key="filter-toolbar"):
-        age_filter, gender_filter, view_filter, factor_filter = st.columns([1.2, 1, 1.05, 1.1])
-        with age_filter:
-            age_range = st.slider("Age range (years)", 18.0, 90.0, (18.0, 90.0), 1.0, format="%.0f")
-        with gender_filter:
-            genders = st.multiselect("Recorded gender", ["Female", "Male"], default=["Female", "Male"])
-        filtered = filter_population(prepared, age_range, genders)
-        if not filtered.empty:
-            with view_filter:
+    st.markdown("## Compare recorded groups")
+    filtered, _ = render_population_filters(prepared, key_prefix="dashboard")
+    if not filtered.empty:
+        with st.container(key="analysis-controls"):
+            st.html('<div class="analysis-control-heading"><span>VIEW SETTINGS</span><strong>Choose the comparison</strong></div>')
+            view_col, factor_col = st.columns([1, 1.15])
+            with view_col:
                 view = st.radio("Comparison view", ["One factor", "Combined patterns"], horizontal=True)
-            with factor_filter:
+            with factor_col:
                 if view == "One factor":
                     factor = st.selectbox("Factor to explore", list(FACTOR_OPTIONS))
                 else:
                     comparison = st.selectbox("Combined comparison", list(COMPARISON_OPTIONS))
 
     if filtered.empty:
-        st.warning("No patients match these filters. Widen the age range or select a gender.")
+        st.warning("No patients match these filters. Broaden one or more selections, or use Reset filters.")
     else:
         if view == "One factor":
             column, order = FACTOR_OPTIONS[factor]
