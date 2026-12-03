@@ -4,7 +4,8 @@ from pathlib import Path
 
 import streamlit as st
 
-from preprocessing import load_data, missing_report
+from preprocessing import COMPARISON_OPTIONS, load_data, missing_report
+from ui import render_shell
 
 
 st.set_page_config(page_title="Diagrams · Hypertension Analytics", page_icon="🩺", layout="wide")
@@ -27,20 +28,12 @@ sleep_stress_available = int((
     (prepared["Stress_Level"] != "Unknown") & prepared["Sleep_Hours"].notna()
 ).sum())
 
-st.html("""
-<header class="clinical-header">
-  <div class="clinical-brand">
-    <span class="clinical-mark" aria-hidden="true">HA</span>
-    <h1>Hypertension Analytics</h1>
-  </div>
-  <p>Educational analysis for clinical staff.<br class="clinical-header-break">
-     It does not diagnose or predict hypertension for individuals.</p>
-</header>
-""")
-
-st.markdown("[← Back to dashboard](/)")
-st.markdown("# Study diagrams")
-st.caption("A visual guide to how the CSV becomes the dashboard's descriptive results.")
+render_shell(
+    active="Study methods",
+    eyebrow="STUDY METHODS",
+    title="From records to interpretation",
+    description="A visual account of how the source data becomes descriptive group comparisons, and where the limits of those comparisons begin.",
+)
 
 st.html(f"""
 <section class="diagram-section" aria-labelledby="pipeline-heading">
@@ -80,15 +73,36 @@ st.html(f"""
       <div role="listitem"><span>04</span><strong>Sleep</strong><small>Recorded hours and &lt;7 h flag</small></div>
     </div>
     <div class="diagram-synthesis"><strong>Combined views</strong>
-      <span>Stress × age · Activity × age · BMI × activity · Sleep × stress</span>
+      <span>{len(COMPARISON_OPTIONS)} comparison choices, including stress × age, activity × age, BMI × activity and sleep × stress</span>
       <small>Sleep × stress uses {sleep_stress_available:,} complete records.</small></div>
   </div>
 </section>
 """)
 
 st.html("""
+<section class="diagram-section" aria-labelledby="workflow-heading">
+  <div class="diagram-heading"><span class="diagram-index">03 / ANALYTICAL WORKFLOW</span>
+    <h2 id="workflow-heading">How a comparison becomes a finding</h2>
+    <p>The same path is used when a reader changes cohort filters or selects another research question.</p>
+  </div>
+  <ol class="diagram-flow workflow-flow" aria-label="Five analytical workflow stages">
+    <li><span class="diagram-step">SELECT</span><strong>Choose a cohort</strong>
+      <span>Age, BMI, gender, activity, stress, smoking and family-history filters define the selected patients.</span></li>
+    <li><span class="diagram-step">CHECK</span><strong>Count available records</strong>
+      <span>Exclude missing values only where the chosen variables require them; report the denominator.</span></li>
+    <li><span class="diagram-step">GROUP</span><strong>Calculate prevalence</strong>
+      <span>Recorded Yes labels divided by patients within each displayed group.</span></li>
+    <li><span class="diagram-step">REVIEW</span><strong>Flag small groups</strong>
+      <span>Mark groups below 30; combined heatmap cells withhold their rate.</span></li>
+    <li><span class="diagram-step">INTERPRET</span><strong>Describe the pattern</strong>
+      <span>Read results as observational comparisons, with no causal or individual prediction claim.</span></li>
+  </ol>
+</section>
+""")
+
+st.html("""
 <section class="diagram-section" aria-labelledby="boundary-heading">
-  <div class="diagram-heading"><span class="diagram-index">03 / INTERPRETATION</span>
+  <div class="diagram-heading"><span class="diagram-index">04 / INTERPRETATION</span>
     <h2 id="boundary-heading">What a chart can and cannot establish</h2>
     <p>Use this path when describing findings in the report or discussing them with a clinical audience.</p>
   </div>
