@@ -29,15 +29,16 @@ def age_summary(data):
         data["Age"], bins=AGE_EDGES, labels=AGE_LABELS,
         right=False, include_lowest=True,
     ))
-    summary = labelled.groupby("Age_band", observed=False).agg(
+    summary = labelled.groupby("Age_band", observed=True).agg(
         Patients=("HTN_Flag", "size"), Cases=("HTN_Flag", "sum")
     ).reset_index()
     summary["Prevalence (%)"] = (100 * summary["Cases"] / summary["Patients"]).where(
         summary["Patients"] >= 30
     ).round(2)
-    summary["Age midpoint"] = [
+    midpoints = dict(zip(AGE_LABELS, [
         (a + b - 1) / 2 for a, b in zip(AGE_EDGES[:-1], AGE_EDGES[1:])
-    ]
+    ]))
+    summary["Age midpoint"] = summary["Age_band"].astype(str).map(midpoints)
     return summary
 
 
@@ -74,9 +75,9 @@ def draw_pie_chart(data, column, title):
         .reset_index(name="Patients")
     )
 
-    counts["Percentage"] = (
-        counts["Patients"] / counts["Patients"].sum() * 100
-    )
+    counts["Percentage"] = counts["Patients"] / counts["Patients"].sum() * 100
+    counts["Share"] = counts["Percentage"].map(lambda value: f"{value:.1f}%")
+    counts["Legend"] = counts["Category"] + " · " + counts["Share"]
 
     chart = alt.Chart(counts).mark_arc(
         innerRadius=55,
@@ -86,7 +87,7 @@ def draw_pie_chart(data, column, title):
     ).encode(
         theta=alt.Theta("Patients:Q"),
         color=alt.Color(
-            "Category:N",
+            "Legend:N",
             scale=alt.Scale(
                 range=[
                     "#08766b",
@@ -99,12 +100,13 @@ def draw_pie_chart(data, column, title):
             legend=alt.Legend(
                 title=None,
                 orient="bottom",
+                columns=2,
             ),
         ),
         tooltip=[
             alt.Tooltip("Category:N"),
             alt.Tooltip("Patients:Q", format=",d"),
-            alt.Tooltip("Percentage:Q", format=".1f"),
+            alt.Tooltip("Share:N", title="Share of selected patients"),
         ],
     )
 
@@ -114,7 +116,7 @@ def draw_pie_chart(data, column, title):
 
     table_alternative(
         title,
-        counts.round(2),
+        counts[["Category", "Share", "Patients"]],
     )
 
 
@@ -139,7 +141,7 @@ render_kpis([
     {"label": "Age in view", "value": f"{int(filtered['Age'].min())}–{int(filtered['Age'].max())}",
      "note": "Years"},
 ])
-st.caption("All four views use the selected cohort. Each chart excludes missing values only for the variables it needs.")
+st.caption("Views use the selected cohort unless the full-dataset age view is turned on. Each chart excludes missing values only for the variables it needs.")
 
 section("01", "How does prevalence vary by BMI category?",
         "Within-group hypertension prevalence; the label on each bar gives its denominator.")
@@ -187,19 +189,24 @@ if not valid_bmi.empty:
             f"{len(bmi_available):,} patients have BMI data. Rates for groups with fewer than 30 patients are withheld. This comparison does not establish that BMI causes hypertension.")
 
 section("02", "How is the selected cohort distributed by activity?",
-        "Patient counts by recorded activity level, with case counts in the tooltip.")
+        "Share of selected patients by recorded activity level; patient and case counts remain in the tooltip.")
 activity_col, activity_order = FACTOR_OPTIONS["Physical activity"]
 activity, activity_available = prevalence_table(filtered, [activity_col], [activity_order])
+activity["Share (%)"] = 100 * activity["Patients"] / len(activity_available)
+activity["Share label"] = activity["Share (%)"].map(lambda value: f"{value:.1f}%")
 activity_chart = alt.Chart(activity).mark_bar(color=BLUE, size=35).encode(
     x=alt.X("Physical_Activity:N", sort=activity_order, title="Activity level", axis=alt.Axis(labelAngle=0)),
-    y=alt.Y("Patients:Q", title="Patients"),
+    y=alt.Y("Share (%):Q", title="Share of selected patients (%)",
+            scale=alt.Scale(domain=[0, 100]),
+            axis=alt.Axis(values=[0, 25, 50, 75, 100], labelExpr="datum.value + '%'")),
     tooltip=[alt.Tooltip("Physical_Activity:N", title="Activity level"),
+             alt.Tooltip("Share label:N", title="Share"),
              alt.Tooltip("Patients:Q", format=",d"),
              alt.Tooltip("Hypertension cases:Q", format=",d")],
 )
 activity_labels = alt.Chart(activity).mark_text(dy=-10, color=INK, fontSize=12).encode(
     x=alt.X("Physical_Activity:N", sort=activity_order),
-    y="Patients:Q", text=alt.Text("Patients:Q", format=",d")
+    y="Share (%):Q", text="Share label:N"
 )
 
 activity_left, activity_right = st.columns(2)
@@ -212,24 +219,39 @@ with activity_left:
     )
 
 with activity_right:
-    st.markdown("### Patients by activity level")
+    st.markdown("### Share by activity level")
     show_chart(activity_chart + activity_labels, 280)
 
-table_alternative("activity distribution", activity[[activity_col, "Patients", "Hypertension cases"]])
+table_alternative("activity distribution", activity[[activity_col, "Share label", "Patients", "Hypertension cases"]].rename(
+    columns={"Share label": "Share of selected patients"}
+))
 top_activity = activity.sort_values("Patients", ascending=False).iloc[0]
-finding(f"{top_activity[activity_col]} is the largest recorded activity group ({int(top_activity['Patients']):,} patients).",
-        f"All {len(activity_available):,} selected patients have an activity label. Counts describe group size, not hypertension risk.")
+finding(f"{top_activity[activity_col]} is the largest recorded activity group ({top_activity['Share label']} of selected patients).",
+        f"The percentage uses all {len(activity_available):,} selected patients with an activity label. It describes group size, not hypertension risk.")
 
 section("03", "How does prevalence change across age bands?",
         "Five-year age bands show the proportion of patients with a recorded hypertension label.")
-age = age_summary(filtered)
+show_all_ages = st.toggle("Show all ages in the full dataset", key="patterns_all_ages",
+                          help="The age chart and its table will use all 5,000 records; the other views keep the selected cohort.")
+age_data = data if show_all_ages else filtered
+age = age_summary(age_data)
+scope = "full dataset" if show_all_ages else "selected cohort"
+st.caption(f"Age view: {scope} · {len(age_data):,} patients · ages {age_data['Age'].min():.1f}–{age_data['Age'].max():.1f} years.")
+if not show_all_ages and len(filtered) < len(data):
+    st.caption("Age bands absent from this table have no patients after the current filters; they do not have 0% prevalence. Turn on the full-dataset view to see all ages.")
 age_visible = age.dropna(subset=["Prevalence (%)"])
 if age_visible.empty:
-    st.info("No age band has at least 30 patients under these filters.")
+    st.info(f"No age band has at least 30 patients in the {scope}.")
 else:
+    age_domain = ([18, 90] if show_all_ages else [
+        max(18, age_visible["Age midpoint"].min() - 3),
+        min(90, age_visible["Age midpoint"].max() + 3),
+    ])
     age_chart = alt.Chart(age_visible).mark_line(point=alt.OverlayMarkDef(size=55),
                                                   color=TEAL, strokeWidth=2.5).encode(
-        x=alt.X("Age midpoint:Q", title="Age (years)", scale=alt.Scale(domain=[18, 90]), axis=alt.Axis(tickCount=9, format="d")),
+        x=alt.X("Age midpoint:Q", title="Age (years)",
+                scale=alt.Scale(domain=age_domain),
+                axis=alt.Axis(tickCount=9, format="d")),
         y=alt.Y("Prevalence (%):Q", title="Within-band prevalence (%)",
                 scale=alt.Scale(domain=[0, 100]),
                 axis=alt.Axis(values=[0, 25, 50, 75, 100], labelExpr="datum.value + '%'")),
@@ -239,8 +261,8 @@ else:
     )
     show_chart(age_chart, 300)
     highest_age = age_visible.sort_values("Prevalence (%)", ascending=False).iloc[0]
-    finding(f"The highest displayed rate is in ages {highest_age['Age_band']} ({highest_age['Prevalence (%)']:.1f}%; n={int(highest_age['Patients']):,}).",
-            "Bands with fewer than 30 patients are omitted. A line connects age bands for readability; these records are cross-sectional, not a time trend.")
+    finding(f"The highest displayed rate in the {scope} is at ages {highest_age['Age_band']} ({highest_age['Prevalence (%)']:.1f}%; n={int(highest_age['Patients']):,}).",
+            "Bands with fewer than 30 patients are omitted from the line. A line connects age bands for readability; these records are cross-sectional, not a time trend.")
 table_alternative("age-band prevalence", age[["Age_band", "Patients", "Cases", "Prevalence (%)"]])
 
 section("04", "How do age and stress combine?",
@@ -256,6 +278,8 @@ heat = combined.assign(
              for v, n in zip(combined["Prevalence (%)"], combined["Patients"])],
     Count=combined["Patients"].map(lambda n: f"n={n:,}"),
 )
+heat = heat.loc[heat.groupby(age_col, observed=True)["Patients"].transform("sum") > 0].copy()
+st.caption("Age groups with no patients under the current filters are omitted. A cell marked ‘No data’ has no patients; ‘Withheld’ means fewer than 30 patients.")
 heat_base = alt.Chart(heat).encode(
     x=alt.X("Stress_Level:N", sort=stress_order, title="Stress level", axis=alt.Axis(labelAngle=0)),
     y=alt.Y("Age_Group:N", sort=age_order, title="Age group"),
@@ -279,7 +303,7 @@ heat_count = heat_base.mark_text(fontSize=10, dy=11).encode(
     text="Count:N", color=alt.condition("datum.Rate >= 91", alt.value("white"), alt.value("black"))
 )
 show_chart(heat_cells + heat_text + heat_count, 270)
-table_alternative("age and stress", heat[[age_col, stress_col, "Patients", "Rate"]].rename(
+table_alternative("age and stress", heat.loc[heat["Patients"] > 0, [age_col, stress_col, "Patients", "Rate"]].rename(
     columns={"Rate": "Displayed prevalence (%)"}
 ))
 valid_heat = combined.loc[combined["Patients"] >= 30].sort_values("Prevalence (%)", ascending=False)
@@ -291,9 +315,11 @@ if not valid_heat.empty:
 export = pd.concat([
     bmi.rename(columns={bmi_col: "Group"}).assign(View="BMI prevalence"),
     activity.rename(columns={activity_col: "Group"}).assign(View="Activity distribution"),
-    age.rename(columns={"Age_band": "Group", "Cases": "Hypertension cases"}).assign(View="Age-band prevalence"),
-    combined.assign(Group=combined[age_col].astype(str) + " / " + combined[stress_col].astype(str),
-                    View="Age × stress prevalence"),
+    age.rename(columns={"Age_band": "Group", "Cases": "Hypertension cases"}).assign(View=f"Age-band prevalence ({scope})"),
+    combined.loc[combined["Patients"] > 0].assign(
+        Group=lambda frame: frame[age_col].astype(str) + " / " + frame[stress_col].astype(str),
+        View="Age × stress prevalence",
+    ),
 ], ignore_index=True)
 export = export[["View", "Group", "Patients", "Hypertension cases", "Prevalence (%)"]]
 export.loc[export["Patients"] < 30, "Prevalence (%)"] = pd.NA

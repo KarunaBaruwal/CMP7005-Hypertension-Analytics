@@ -1,6 +1,7 @@
 """Two-tab educational dashboard for exploring the hypertension dataset."""
 
 from pathlib import Path
+from html import escape
 
 import altair as alt
 import numpy as np
@@ -9,7 +10,7 @@ import streamlit as st
 
 from chart_theme import BLUE, INK, SMALL, TEAL, show_chart
 from population_filters import render_population_filters
-from ui import render_kpis, render_shell
+from ui import render_shell
 from preprocessing import (
     COMPARISON_OPTIONS,
     FACTOR_OPTIONS,
@@ -182,6 +183,23 @@ def show_coverage(filtered, analysed, columns):
     st.caption(coverage + "  \n" + " · ".join(details))
 
 
+def composition_rows(counts, category, total):
+    """Render labelled shares and counts for the fixed overview cohort."""
+    rows = []
+    for _, row in counts.iterrows():
+        label = escape(str(row[category]))
+        patients = int(row["Patients"])
+        share = 100 * patients / total
+        rows.append(
+            f'<div class="composition-row" role="listitem">'
+            f'<div class="composition-row-label"><strong>{label}</strong>'
+            f'<span>{share:.1f}% <small>· {patients:,} patients</small></span></div>'
+            f'<div class="composition-track" aria-hidden="true">'
+            f'<span style="width:{share:.2f}%"></span></div></div>'
+        )
+    return '<div class="composition-list" role="list">' + ''.join(rows) + '</div>'
+
+
 raw, prepared = read_project_data()
 
 render_shell(
@@ -198,22 +216,29 @@ with overview_tab:
     cases = int((prepared["Hypertension"] == "Yes").sum())
     prevalence = cases / total
 
-    st.markdown("## Patient population")
-    render_kpis([
-        {"label": "Recorded prevalence", "value": f"{prevalence:.1%}",
-         "note": f"{cases:,} cases among {total:,} patients",
-         "help": "Recorded hypertension labels divided by all patients in this dataset."},
-        {"label": "Patient records", "value": f"{total:,}",
-         "note": "Supplied study cohort"},
-        {"label": "Mean age", "value": f"{prepared['Age'].mean():.1f}",
-         "note": "Years"},
-        {"label": "Mean BMI", "value": f"{prepared['BMI'].mean():.1f}",
-         "note": "kg/m²"},
-    ])
-    st.caption("Prevalence describes this dataset, not a population-wide estimate.")
+    with st.container(key="overview-summary"):
+        st.html('''<div class="overview-section-heading"><span>01 / COHORT SNAPSHOT</span>
+        <h2>Patient population</h2><p>Recorded labels and measurements across the supplied study cohort.</p></div>''')
+        st.html(f'''
+        <section class="overview-ledger" aria-label="Study cohort summary">
+          <div class="overview-ledger-feature">
+            <span class="overview-ledger-kicker">RECORDED HYPERTENSION PREVALENCE</span>
+            <div class="overview-ledger-value">{100 * prevalence:.1f}<span>%</span></div>
+            <div class="overview-ledger-track" aria-hidden="true"><span style="width:{100 * prevalence:.1f}%"></span></div>
+            <p>{cases:,} recorded cases among {total:,} patients.</p>
+          </div>
+          <dl class="overview-ledger-facts">
+            <div><dt>Patient records</dt><dd>{total:,}</dd><small>Supplied study cohort</small></div>
+            <div><dt>Mean age</dt><dd>{prepared['Age'].mean():.1f} <span>years</span></dd><small>Across recorded ages</small></div>
+            <div><dt>Mean BMI</dt><dd>{prepared['BMI'].mean():.1f} <span>kg/m²</span></dd><small>Across recorded BMI values</small></div>
+          </dl>
+        </section>''')
+        st.caption("Prevalence is the share of records labelled with hypertension in this dataset; it is not a population-wide estimate.")
 
-    with st.container(key="overview-panels"):
-        age_panel, bmi_panel, composition = st.columns([1, 1, 0.9])
+    st.html('''<div class="overview-section-heading overview-section-divider"><span>02 / DISTRIBUTIONS</span>
+    <h2>How are age and BMI distributed?</h2><p>Each bar counts patient records within a measurement range.</p></div>''')
+    with st.container(key="overview-charts"):
+        age_panel, bmi_panel = st.columns(2)
         with age_panel:
             with st.container(key="panel-age"):
                 st.markdown("### Age distribution")
@@ -226,26 +251,35 @@ with overview_tab:
                 bmi_bins = draw_distribution(prepared, "BMI", "BMI (kg/m²)", TEAL)
                 with st.expander("Data table · BMI distribution"):
                     st.table(bmi_bins.rename(columns={"Start": "From BMI", "End": "To BMI"}))
-        with composition:
-            with st.container(key="panel-demographics"):
-                st.markdown("### Cohort composition")
-                st.markdown("**Recorded gender**")
+
+    st.html('''<div class="overview-section-heading overview-section-divider"><span>03 / COHORT MIX</span>
+    <h2>Who is represented?</h2><p>Patient counts by recorded gender and the three study age groups.</p></div>''')
+    with st.container(key="overview-composition"):
+        gender_panel, age_group_panel = st.columns(2)
+        with gender_panel:
+            with st.container(key="composition-gender"):
+                st.markdown("### Recorded gender")
                 gender_counts = prepared["Gender"].value_counts().rename_axis("Gender").reset_index(name="Patients")
-                show_table(gender_counts, row_height=27)
-                st.markdown("**Age groups**")
+                st.html(composition_rows(gender_counts, "Gender", total))
+        with age_group_panel:
+            with st.container(key="composition-age"):
+                st.markdown("### Age groups")
                 age_counts = prepared["Age_Group"].value_counts(sort=False).rename_axis("Age group").reset_index(name="Patients")
-                show_table(age_counts, row_height=27)
+                st.html(composition_rows(age_counts, "Age group", total))
 
     with st.container(key="panel-quality"):
-        st.markdown("### Data quality and preparation")
-        st.write("Missing values in the original CSV are shown below. Numeric measurements were not imputed; each comparison uses available cases. Missing stress, salt and alcohol categories are retained as 'Unknown' in the prepared copy.")
-        show_table(missing_report(raw))
-        st.caption(
-            f"Unrecorded stress: {(prepared['Stress_Level'] == 'Unknown').sum():,} · "
-            f"Unrecorded alcohol: {(prepared['Alcohol_Consumption'] == 'Unknown').sum():,} · "
-            f"Unrecorded salt intake: {(prepared['Salt_Intake'] == 'Unknown').sum():,}. "
-            "The original CSV and its measurement units are preserved."
-        )
+        st.html('''<div class="overview-section-heading overview-section-divider"><span>04 / DATA QUALITY</span>
+        <h2>What is missing?</h2><p>Comparisons use available records for their selected variables. Numeric measurements were not filled in.</p></div>''')
+        st.html(f'''
+        <div class="overview-quality-counts" role="list" aria-label="Unrecorded category counts">
+          <div role="listitem"><strong>{(prepared['Stress_Level'] == 'Unknown').sum():,}</strong><span>Stress not recorded</span></div>
+          <div role="listitem"><strong>{(prepared['Alcohol_Consumption'] == 'Unknown').sum():,}</strong><span>Alcohol not recorded</span></div>
+          <div role="listitem"><strong>{(prepared['Salt_Intake'] == 'Unknown').sum():,}</strong><span>Salt intake not recorded</span></div>
+        </div>''')
+        st.caption("The original CSV and its measurement units are preserved.")
+        with st.expander("Inspect missing values in the original CSV"):
+            st.caption("Missing stress, salt and alcohol categories are labelled ‘Unknown’ in the prepared copy.")
+            show_table(missing_report(raw))
 
 with interactive_tab:
     st.markdown("## Compare recorded groups")
